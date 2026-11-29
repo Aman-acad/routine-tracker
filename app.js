@@ -3,6 +3,8 @@
 const GOOGLE_CLIENT_ID = "753643067184-nvcqc2stpo30lravo97tbtqi6ju5nl1t.apps.googleusercontent.com";
 const SCOPES = "openid email profile https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets";
 const STORAGE_KEY = "routine-tracker-spreadsheet-id";
+const SESSION_TOKEN_KEY = "routine-tracker-access-token";
+const SESSION_EXPIRY_KEY = "routine-tracker-token-expiry";
 let accessToken = null;
 let currentUser = null;
 let spreadsheetId = localStorage.getItem(STORAGE_KEY);
@@ -54,6 +56,9 @@ async function signIn() {
           return;
         }
         accessToken = response.access_token;
+        const expiresAt = Date.now() + (Number(response.expires_in || 3600) * 1000);
+        sessionStorage.setItem(SESSION_TOKEN_KEY, accessToken);
+        sessionStorage.setItem(SESSION_EXPIRY_KEY, String(expiresAt));
         try { await initializeUser(); }
         catch (err) {
           console.error(err); showError("auth-error", friendlyError(err));
@@ -65,7 +70,7 @@ async function signIn() {
         showError("auth-error", err?.message || "Google sign-in was interrupted.");
       }
     });
-    tokenClient.requestAccessToken({prompt:"consent"});
+    tokenClient.requestAccessToken({prompt:""});
   } catch (err) {
     $("sign-in-button").disabled = false;
     $("sign-in-button").innerHTML = '<span class="google-g" aria-hidden="true">G</span> Continue with Google';
@@ -85,8 +90,46 @@ async function api(url, options={}) {
       ...(options.body ? {"Content-Type":"application/json"} : {})}
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error?.message || ("Google API error (" + response.status + ")"));
+  if (!response.ok) {
+    if (response.status === 401) {
+      clearSessionToken();
+      accessToken = null;
+      $("tracker-screen").hidden = true;
+      $("bottom-nav").hidden = true;
+      $("welcome-screen").hidden = false;
+      showError("auth-error", "Your Google session expired. Please sign in again.");
+    }
+    throw new Error(data.error?.message || ("Google API error (" + response.status + ")"));
+  }
   return data;
+}
+function clearSessionToken() {
+  sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  sessionStorage.removeItem(SESSION_EXPIRY_KEY);
+}
+async function restoreSession() {
+  const token = sessionStorage.getItem(SESSION_TOKEN_KEY);
+  const expiry = Number(sessionStorage.getItem(SESSION_EXPIRY_KEY) || 0);
+  if (!token || !expiry || Date.now() >= expiry - 60000) {
+    clearSessionToken();
+    return;
+  }
+  accessToken = token;
+  $("sign-in-button").disabled = true;
+  $("sign-in-button").textContent = "Restoring your session…";
+  try {
+    await initializeUser();
+  } catch (err) {
+    console.warn("Saved session could not be restored:", err);
+    clearSessionToken();
+    accessToken = null;
+    $("sign-in-button").disabled = false;
+    $("sign-in-button").innerHTML = '<span class="google-g" aria-hidden="true">G</span> Continue with Google';
+    $("welcome-screen").hidden = false;
+    $("tracker-screen").hidden = true;
+    $("bottom-nav").hidden = true;
+    showError("auth-error", "Please sign in again to reconnect your Google Sheet.");
+  }
 }
 async function initializeUser() {
   setSync("Connecting to your Google Drive…");
@@ -235,7 +278,7 @@ function switchTab(tab) {
 }
 function signOut() {
   if(accessToken && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(accessToken,()=>{});
-  accessToken=null;currentUser=null;spreadsheetId=null;
+  accessToken=null;currentUser=null;spreadsheetId=null;clearSessionToken();
   $("tracker-screen").hidden=true;$("bottom-nav").hidden=true;$("welcome-screen").hidden=false;$("account-button").hidden=true;
   $("sign-in-button").disabled=false;$("sign-in-button").innerHTML='<span class="google-g" aria-hidden="true">G</span> Continue with Google';
   toast("Signed out. Your spreadsheet remains in Google Drive.");
@@ -248,5 +291,6 @@ function init() {
   $("add-routine-shortcut").addEventListener("click",()=>$("routine-name").focus());
   document.querySelectorAll(".nav-item").forEach(b=>b.addEventListener("click",()=>switchTab(b.dataset.tab)));
   $("account-button").addEventListener("click",()=>switchTab("settings"));
+  restoreSession();
 }
 document.addEventListener("DOMContentLoaded",init);
