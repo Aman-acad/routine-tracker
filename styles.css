@@ -29,3 +29,13 @@
 
 /* One-time task and reminder cards */
 .task-section{margin-top:26px}.task-section .section-heading{margin-top:0}.task-list{display:grid;gap:9px}.task-card{display:flex;align-items:flex-start;gap:12px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px}.task-info{min-width:0;flex:1}.task-name{font-size:13px;font-weight:750;overflow-wrap:anywhere}.task-description{font-size:11px;color:var(--muted);line-height:1.5;margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}.task-meta{font-size:10px;color:var(--muted);margin-top:6px}.task-panel textarea{width:100%;resize:vertical;background:#080808;color:var(--text);border:1px solid #393939;border-radius:12px;padding:12px;outline:none;font:inherit;font-size:13px;min-height:76px}.task-panel textarea:focus{border-color:var(--accent)}:root[data-theme="light"] .task-panel textarea{background:#fff}.task-panel .form-row{margin:14px 0}.task-panel input[type="date"],.task-panel input[type="time"]{min-width:0}
+
+/* Task status actions */
+.task-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.task-action{border:1px solid var(--line);border-radius:9px;background:var(--surface-2);color:var(--text);padding:7px 10px;font-size:10px;font-weight:750}
+.task-action.complete{border-color:var(--good);color:var(--good)}
+.task-action.skip{border-color:var(--line);color:var(--muted)}
+.task-action.pending{border-color:var(--accent);color:var(--accent)}
+.task-action:disabled{opacity:.55;cursor:wait}
+.task-status.completed{color:var(--good);background:#153225}
+.task-status.skipped{color:var(--muted);background:var(--surface-2)}
