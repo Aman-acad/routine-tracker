@@ -215,12 +215,24 @@ function renderToday() {
   }).join("") : '<div class="empty-state"><span class="empty-icon">✦</span><h3>Start with one small promise</h3><p>Add a routine and make today count.</p></div>';
   $("routine-list").querySelectorAll("[data-complete]").forEach(btn=>btn.addEventListener("click",()=>toggleRoutine(btn.dataset.complete)));
 }
+function dateISO(date) {
+  return [date.getFullYear(),String(date.getMonth()+1).padStart(2,"0"),String(date.getDate()).padStart(2,"0")].join("-");
+}
 function isScheduled(r,date) {
-  if (r.startDate && r.startDate>todayISO()) return false;
-  if (r.endDate && r.endDate<todayISO()) return false;
+  const target = dateISO(date);
+  if (r.startDate && r.startDate>target) return false;
+  if (r.endDate && r.endDate<target) return false;
+  const day = date.getDay();
   const days = String(r.days||"").split(",").filter(Boolean).map(Number);
-  if (r.frequency==="Weekdays") return date.getDay()>=1 && date.getDay()<=5;
-  if (r.frequency==="Selected days" && days.length) return days.includes(date.getDay());
+  if (r.frequency==="Weekdays") return day>=1 && day<=5;
+  if (r.frequency==="Selected days") return days.includes(day);
+  if (r.frequency==="Every 2 days" || r.frequency==="Every 3 days" || r.frequency==="Custom interval") {
+    const interval = r.frequency==="Every 2 days" ? 2 : r.frequency==="Every 3 days" ? 3 : Math.max(2,Number(r.days)||2);
+    const anchor = new Date((r.startDate||target)+"T00:00:00");
+    const current = new Date(target+"T00:00:00");
+    const diff = Math.round((current-anchor)/86400000);
+    return diff>=0 && diff%interval===0;
+  }
   return true;
 }
 async function toggleRoutine(id) {
@@ -249,6 +261,11 @@ async function toggleRoutine(id) {
     renderToday(); setSync("Synced with your Google Sheet");
   } catch(err) { setSync("Could not save — try again",true); toast(friendlyError(err)); }
 }
+function updateFrequencyFields() {
+  const frequency = $("routine-frequency").value;
+  $("selected-days-field").hidden = frequency!=="Selected days";
+  $("interval-field").hidden = frequency!=="Custom interval";
+}
 async function addRoutine(event) {
   event.preventDefault(); showError("form-error","");
   const formElement = event.currentTarget;
@@ -256,13 +273,16 @@ async function addRoutine(event) {
   const name = String(form.get("name")||"").trim();
   if (!name) return;
   const id = "activity_"+crypto.randomUUID();
-  const row = [id,name,"Recurring",String(form.get("category")||""),"",todayISO(),"","Daily","",String(form.get("time")||""),"TRUE",new Date().toISOString()];
+  const frequency = String(form.get("frequency")||"Daily");
+  const selectedDays = frequency==="Selected days" ? form.getAll("days").join(",") : frequency==="Custom interval" ? String(Math.max(2,Math.min(365,Number(form.get("interval")||2)))) : "";
+  if (frequency==="Selected days" && !selectedDays) { showError("form-error","Choose at least one weekday."); return; }
+  const row = [id,name,"Recurring",String(form.get("category")||""),"",todayISO(),"",frequency,selectedDays,String(form.get("time")||""),"TRUE",new Date().toISOString()];
   $("add-routine-button").disabled=true; $("add-routine-button").textContent="Saving…";
   try {
     await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/"+encodeURIComponent("Activities!A:L")+":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",{
       method:"POST",body:JSON.stringify({values:[row]})
     });
-    routines.push({id,name,type:"Recurring",category:row[3],time:row[9],active:true,frequency:"Daily"});
+    routines.push({id,name,type:"Recurring",category:row[3],time:row[9],active:true,frequency,days:selectedDays,startDate:row[5]});
     formElement.reset(); renderToday(); toast("Routine added to your tracker");
     setSync("Synced with your Google Sheet");
   } catch(err) { showError("form-error",friendlyError(err)); }
@@ -288,6 +308,8 @@ function init() {
   if(theme && theme!=="black") document.documentElement.dataset.theme=theme;
   $("sign-in-button").addEventListener("click",signIn);
   $("routine-form").addEventListener("submit",addRoutine);
+  $("routine-frequency").addEventListener("change", updateFrequencyFields);
+  updateFrequencyFields();
   $("add-routine-shortcut").addEventListener("click",()=>$("routine-name").focus());
   document.querySelectorAll(".nav-item").forEach(b=>b.addEventListener("click",()=>switchTab(b.dataset.tab)));
   $("account-button").addEventListener("click",()=>switchTab("settings"));
