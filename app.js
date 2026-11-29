@@ -242,6 +242,20 @@ function renderToday() {
     return '<article class="routine-card"><button class="routine-toggle '+(done?"done":"")+'" data-complete="'+escapeHTML(r.id)+'" aria-label="'+(done?"Mark pending":"Mark completed")+'" type="button" '+(previewOnly?'disabled title="Completion can only be changed for today"':'')+'>'+(done?"✓":"")+'</button><div class="routine-info"><div class="routine-name">'+escapeHTML(r.name)+'</div><div class="routine-meta">'+escapeHTML([r.category,r.time].filter(Boolean).join(" · ") || "Daily routine")+'</div></div><span class="status-pill '+(done?"done":"")+'">'+(done?"Done":"Pending")+'</span></article>';
   }).join("") : '<div class="empty-state"><span class="empty-icon">✦</span><h3>Start with one small promise</h3><p>Add a routine and make today count.</p></div>';
   $("routine-list").querySelectorAll("[data-complete]").forEach(btn=>btn.addEventListener("click",()=>toggleRoutine(btn.dataset.complete)));
+  renderTasks("today");
+}
+function renderTasks(mode="today") {
+  const list = $("task-list");
+  if (!list) return;
+  const visible = tasks.filter(task => mode==="planner" ? task.status==="Pending" : task.date===selectedDateISO);
+  const sorted = visible.slice().sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time));
+  list.innerHTML = sorted.length ? sorted.map(task => {
+    const status = task.status || "Pending";
+    const meta = [task.date,task.time,task.category].filter(Boolean).join(" · ");
+    return '<article class="task-card"><div class="task-info"><div class="task-name">'+escapeHTML(task.name)+'</div>'+
+      (task.description?'<div class="task-description">'+escapeHTML(task.description)+'</div>':'')+
+      '<div class="task-meta">'+escapeHTML(meta)+'</div></div><span class="status-pill">'+escapeHTML(status)+'</span></article>';
+  }).join("") : '<div class="empty-state"><h3>No '+(mode==="planner"?"pending tasks":"tasks for this date")+'</h3><p>'+(mode==="planner"?"Add a one-time task or reminder below.":"Your one-time plans will appear here.")+'</p></div>';
 }
 function dateISO(date) {
   return [date.getFullYear(),String(date.getMonth()+1).padStart(2,"0"),String(date.getDate()).padStart(2,"0")].join("-");
@@ -295,6 +309,41 @@ function updateFrequencyFields() {
   $("selected-days-field").hidden = frequency!=="Selected days";
   $("interval-field").hidden = frequency!=="Custom interval";
 }
+async function addTask(event) {
+  event.preventDefault();
+  showError("task-form-error","");
+  const formElement = event.currentTarget;
+  const form = new FormData(formElement);
+  const name = String(form.get("name")||"").trim();
+  const date = String(form.get("date")||"");
+  if (!name || !date) return;
+  const record = [
+    "task_"+crypto.randomUUID(),name,String(form.get("description")||"").trim(),
+    date,String(form.get("time")||""),String(form.get("category")||""),
+    "Pending",new Date().toISOString()
+  ];
+  const button = $("add-task-button");
+  button.disabled = true;
+  button.textContent = "Saving…";
+  setSync("Saving your task…");
+  try {
+    await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/"+encodeURIComponent("Tasks!A:H")+":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",{
+      method:"POST",body:JSON.stringify({values:[record]})
+    });
+    tasks.push({id:record[0],name:record[1],description:record[2],date:record[3],time:record[4],category:record[5],status:record[6],createdAt:record[7]});
+    formElement.reset();
+    $("task-date").value = todayISO();
+    renderTasks(activeTab==="planner"?"planner":"today");
+    toast("Task saved to your tracker");
+    setSync("Synced with your Google Sheet");
+  } catch(err) {
+    showError("task-form-error",friendlyError(err));
+    setSync("Could not save task — try again",true);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Add task";
+  }
+}
 async function addRoutine(event) {
   event.preventDefault(); showError("form-error","");
   const formElement = event.currentTarget;
@@ -320,10 +369,17 @@ async function addRoutine(event) {
 function switchTab(tab) {
   activeTab=tab;
   document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
-  if(tab==="today") { $("add-panel").hidden=false; renderToday(); }
-  else if(tab==="planner") { $("add-panel").hidden=false; $("routine-list").innerHTML='<div class="empty-state"><span class="empty-icon">▦</span><h3>Your planner starts here</h3><p>Your recurring routines are listed in Today. Add more below.</p></div>'; $("add-panel").scrollIntoView({behavior:"smooth",block:"start"}); }
-  else if(tab==="progress") { $("add-panel").hidden=true; const done=logs.filter(l=>l.status==="Completed").length; const total=logs.length; $("routine-list").innerHTML='<div class="progress-card"><div><p class="eyebrow">ALL-TIME COMPLETIONS</p><div class="progress-number">'+done+'</div><p class="muted">Completed routine check-ins</p></div><div class="progress-ring"><div class="ring-inner"><strong>'+total+'</strong><span>check-ins</span></div></div></div>'; }
-  else if(tab==="settings") { $("add-panel").hidden=true; $("routine-list").innerHTML='<div class="add-panel"><p class="eyebrow">PREFERENCES</p><h2>Choose your theme</h2><div class="theme-grid">'+[["black","Midnight"],["light","Light"],["slate","Slate"],["rose","Rose"],["indigo","Indigo"],["ocean","Ocean"]].map(([v,n])=>'<button class="theme-choice" data-theme="'+v+'">'+n+'</button>').join("")+'</div><p class="muted" style="margin:18px 0 8px">Signed in as</p><p>'+escapeHTML(currentUser?.email||"")+'</p><p class="muted" style="margin:18px 0 8px">Spreadsheet</p><p>My Routine Tracker</p><button class="text-button" id="sign-out-button" type="button">Sign out</button></div><div class="add-panel danger-zone"><p class="eyebrow">DANGER ZONE</p><h2>Reset all data</h2><p class="muted danger-copy">Permanently clear all tracker entries from your Google spreadsheet, including routines, completion history, categories and saved settings. Your spreadsheet and Google sign-in will be kept.</p><button class="danger-button" id="reset-data-button" type="button">Reset all data</button><div class="reset-confirm" id="reset-confirm-panel" hidden><p class="danger-copy"><strong>Are you absolutely sure?</strong> This cannot be undone. Your existing tracker records will be cleared.</p><div class="confirm-actions"><button class="text-button" id="cancel-reset-button" type="button">Cancel</button><button class="danger-button" id="confirm-reset-button" type="button">Yes, clear all data</button></div></div></div>'; document.querySelectorAll("[data-theme]").forEach(b=>b.addEventListener("click",()=>{document.documentElement.dataset.theme=b.dataset.theme==="black"?"":b.dataset.theme;localStorage.setItem("routine-tracker-theme",b.dataset.theme);toast("Theme updated");})); $("sign-out-button").addEventListener("click",signOut); $("reset-data-button").addEventListener("click",()=>{$("reset-confirm-panel").hidden=false;$("reset-data-button").hidden=true;}); $("cancel-reset-button").addEventListener("click",()=>{$("reset-confirm-panel").hidden=true;$("reset-data-button").hidden=false;}); $("confirm-reset-button").addEventListener("click",resetAllData); }
+  if(tab==="today") {
+    $("add-panel").hidden=false; $("task-panel").hidden=true; $("task-section").hidden=false;
+    renderToday();
+  }
+  else if(tab==="planner") {
+    $("add-panel").hidden=true; $("task-section").hidden=false; $("task-panel").hidden=false;
+    renderTasks("planner");
+    $("task-panel").scrollIntoView({behavior:"smooth",block:"start"});
+  }
+  else if(tab==="progress") { $("add-panel").hidden=true; $("task-panel").hidden=true; $("task-section").hidden=true; const done=logs.filter(l=>l.status==="Completed").length; const total=logs.length; $("routine-list").innerHTML='<div class="progress-card"><div><p class="eyebrow">ALL-TIME COMPLETIONS</p><div class="progress-number">'+done+'</div><p class="muted">Completed routine check-ins</p></div><div class="progress-ring"><div class="ring-inner"><strong>'+total+'</strong><span>check-ins</span></div></div></div>'; }
+  else if(tab==="settings") { $("add-panel").hidden=true; $("task-panel").hidden=true; $("task-section").hidden=true; $("routine-list").innerHTML='<div class="add-panel"><p class="eyebrow">PREFERENCES</p><h2>Choose your theme</h2><div class="theme-grid">'+[["black","Midnight"],["light","Light"],["slate","Slate"],["rose","Rose"],["indigo","Indigo"],["ocean","Ocean"]].map(([v,n])=>'<button class="theme-choice" data-theme="'+v+'">'+n+'</button>').join("")+'</div><p class="muted" style="margin:18px 0 8px">Signed in as</p><p>'+escapeHTML(currentUser?.email||"")+'</p><p class="muted" style="margin:18px 0 8px">Spreadsheet</p><p>My Routine Tracker</p><button class="text-button" id="sign-out-button" type="button">Sign out</button></div><div class="add-panel danger-zone"><p class="eyebrow">DANGER ZONE</p><h2>Reset all data</h2><p class="muted danger-copy">Permanently clear all tracker entries from your Google spreadsheet, including routines, completion history, categories and saved settings. Your spreadsheet and Google sign-in will be kept.</p><button class="danger-button" id="reset-data-button" type="button">Reset all data</button><div class="reset-confirm" id="reset-confirm-panel" hidden><p class="danger-copy"><strong>Are you absolutely sure?</strong> This cannot be undone. Your existing tracker records will be cleared.</p><div class="confirm-actions"><button class="text-button" id="cancel-reset-button" type="button">Cancel</button><button class="danger-button" id="confirm-reset-button" type="button">Yes, clear all data</button></div></div></div>'; document.querySelectorAll("[data-theme]").forEach(b=>b.addEventListener("click",()=>{document.documentElement.dataset.theme=b.dataset.theme==="black"?"":b.dataset.theme;localStorage.setItem("routine-tracker-theme",b.dataset.theme);toast("Theme updated");})); $("sign-out-button").addEventListener("click",signOut); $("reset-data-button").addEventListener("click",()=>{$("reset-confirm-panel").hidden=false;$("reset-data-button").hidden=true;}); $("cancel-reset-button").addEventListener("click",()=>{$("reset-confirm-panel").hidden=true;$("reset-data-button").hidden=false;}); $("confirm-reset-button").addEventListener("click",resetAllData); }
 }
 async function resetAllData() {
   const button = $("confirm-reset-button");
@@ -366,6 +422,8 @@ function init() {
   if(theme && theme!=="black") document.documentElement.dataset.theme=theme;
   $("sign-in-button").addEventListener("click",signIn);
   $("routine-form").addEventListener("submit",addRoutine);
+  $("task-form").addEventListener("submit",addTask);
+  $("task-date").value = todayISO();
   $("routine-frequency").addEventListener("change", updateFrequencyFields);
   $("view-date").value = selectedDateISO;
   $("view-date").addEventListener("change", () => {
