@@ -10,6 +10,7 @@ let currentUser = null;
 let spreadsheetId = localStorage.getItem(STORAGE_KEY);
 let routines = [];
 let logs = [];
+let tasks = [];
 let tokenClient = null;
 let activeTab = "today";
 let selectedDateISO = null;
@@ -147,6 +148,7 @@ async function initializeUser() {
   }
   if (!spreadsheetId) spreadsheetId = await findOrCreateSpreadsheet();
   localStorage.setItem(STORAGE_KEY, spreadsheetId);
+  await ensureTasksSheet();
   await loadData();
   $("welcome-screen").hidden = true;
   $("tracker-screen").hidden = false;
@@ -168,7 +170,8 @@ async function findOrCreateSpreadsheet() {
         {properties:{title:"Activities",gridProperties:{frozenRowCount:1}}},
         {properties:{title:"Daily Logs",gridProperties:{frozenRowCount:1}}},
         {properties:{title:"Categories",gridProperties:{frozenRowCount:1}}},
-        {properties:{title:"Settings",gridProperties:{frozenRowCount:1}}}
+        {properties:{title:"Settings",gridProperties:{frozenRowCount:1}}},
+        {properties:{title:"Tasks",gridProperties:{frozenRowCount:1}}}
       ]
     })
   });
@@ -177,15 +180,33 @@ async function findOrCreateSpreadsheet() {
     ["Activities!A1:L1",[["Activity ID","Name","Type","Category","Description","Start Date","End Date","Frequency","Selected Days","Reminder Time","Active Status","Created At"]]],
     ["Daily Logs!A1:F1",[["Log ID","Activity ID","Scheduled Date","Status","Completion Timestamp","Notes"]]],
     ["Categories!A1:C1",[["Category ID","Name","Created At"]]],
-    ["Settings!A1:B1",[["Setting Name","Setting Value"]]]
+    ["Settings!A1:B1",[["Setting Name","Setting Value"]]],
+    ["Tasks!A1:H1",[["Task ID","Name","Description","Scheduled Date","Scheduled Time","Category","Status","Created At"]]]
   ];
   await api("https://sheets.googleapis.com/v4/spreadsheets/" + id + "/values:batchUpdate", {
     method:"POST", body:JSON.stringify({valueInputOption:"RAW",data:headers.map(([range,values])=>({range,values}))})
   });
   return id;
 }
+async function ensureTasksSheet() {
+  const metadata = await api("https://sheets.googleapis.com/v4/spreadsheets/" + spreadsheetId + "?fields=sheets.properties.title");
+  const hasTasks = (metadata.sheets || []).some(sheet => sheet.properties?.title === "Tasks");
+  if (!hasTasks) {
+    await api("https://sheets.googleapis.com/v4/spreadsheets/" + spreadsheetId + ":batchUpdate", {
+      method:"POST",
+      body:JSON.stringify({requests:[{addSheet:{properties:{title:"Tasks",gridProperties:{frozenRowCount:1}}}}]})
+    });
+  }
+  const header = await api("https://sheets.googleapis.com/v4/spreadsheets/" + spreadsheetId + "/values/Tasks!A1:H1");
+  if (!header.values?.length) {
+    await api("https://sheets.googleapis.com/v4/spreadsheets/" + spreadsheetId + "/values/Tasks!A1:H1?valueInputOption=RAW", {
+      method:"PUT",
+      body:JSON.stringify({values:[["Task ID","Name","Description","Scheduled Date","Scheduled Time","Category","Status","Created At"]]})
+    });
+  }
+}
 async function loadData() {
-  const ranges = ["Activities!A2:L","Daily Logs!A2:F"];
+  const ranges = ["Activities!A2:L","Daily Logs!A2:F","Tasks!A2:H"];
   const data = await api("https://sheets.googleapis.com/v4/spreadsheets/" + spreadsheetId + "/values:batchGet?ranges=" + ranges.map(encodeURIComponent).join("&ranges="));
   const values = data.valueRanges || [];
   routines = (values[0]?.values || []).map(r => ({
@@ -194,6 +215,10 @@ async function loadData() {
     time:r[9]||"", active:r[10] !== "FALSE"
   })).filter(r=>r.active);
   logs = (values[1]?.values || []).map(r=>({id:r[0],activityId:r[1],date:r[2],status:r[3],completedAt:r[4]||""}));
+  tasks = (values[2]?.values || []).map(r=>({
+    id:r[0],name:r[1]||"",description:r[2]||"",date:r[3]||"",time:r[4]||"",
+    category:r[5]||"",status:r[6]||"Pending",createdAt:r[7]||""
+  }));
 }
 function logFor(id, date=selectedDateISO) { return logs.find(l=>l.activityId===id && l.date===date); }
 function renderToday() {
@@ -306,13 +331,14 @@ async function resetAllData() {
   button.textContent = "Clearing…";
   setSync("Clearing your tracker data…");
   try {
-    const ranges = ["Activities!A2:Z","Daily Logs!A2:Z","Categories!A2:Z","Settings!A2:Z"];
+    const ranges = ["Activities!A2:Z","Daily Logs!A2:Z","Categories!A2:Z","Settings!A2:Z","Tasks!A2:Z"];
     await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values:batchClear", {
       method:"POST",
       body:JSON.stringify({ranges})
     });
     routines = [];
     logs = [];
+    tasks = [];
     localStorage.removeItem("routine-tracker-theme");
     delete document.documentElement.dataset.theme;
     selectedDateISO = todayISO();
