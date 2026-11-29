@@ -519,6 +519,47 @@ async function addRoutine(event) {
   } catch(err) { showError("form-error",friendlyError(err)); }
   finally { $("add-routine-button").disabled=false; $("add-routine-button").textContent="Add routine"; }
 }
+function renderProgress() {
+  const today = new Date();
+  const days = [];
+  const stats = {Completed:0,Missed:0,Skipped:0,Pending:0};
+  for (let offset=6; offset>=0; offset--) {
+    const date = new Date(today.getFullYear(),today.getMonth(),today.getDate()-offset);
+    const iso = dateISO(date);
+    const scheduled = routines.filter(r=>isScheduled(r,date));
+    const dayStats = {date:iso,label:date.toLocaleDateString(undefined,{weekday:"short"}),scheduled:scheduled.length,Completed:0,Missed:0,Skipped:0,Pending:0};
+    scheduled.forEach(routine=>{
+      const log=logs.find(item=>item.activityId===routine.id && normalizeTaskDate(item.date)===iso);
+      const status=log && ["Completed","Missed","Skipped"].includes(log.status) ? log.status : "Pending";
+      dayStats[status]++;
+      stats[status]++;
+    });
+    days.push(dayStats);
+  }
+  const total=Object.values(stats).reduce((sum,value)=>sum+value,0);
+  const completed=stats.Completed;
+  const consistency=total?Math.round(completed/total*100):0;
+  const taskStats={Completed:0,Missed:0,Skipped:0,Pending:0};
+  tasks.forEach(task=>{const status=taskStats[task.status]!==undefined?task.status:"Pending";taskStats[status]++;});
+  const maxDay=Math.max(1,...days.map(day=>day.scheduled));
+  const dailyRows=days.map(day=>{
+    const pct=day.scheduled?Math.round(day.Completed/day.scheduled*100):0;
+    return '<div class="progress-day"><div class="progress-day-top"><strong>'+day.label+'</strong><span>'+day.Completed+'/'+day.scheduled+' completed</span></div><div class="progress-track"><span style="width:'+pct+'%"></span></div><div class="progress-day-meta"><span>'+day.Missed+' missed</span><span>'+day.Skipped+' skipped</span><span>'+day.Pending+' pending</span></div></div>';
+  }).join("");
+  const routineRows=routines.map(r=>{
+    const own=logs.filter(log=>log.activityId===r.id);
+    const counts={Completed:0,Missed:0,Skipped:0};
+    own.forEach(log=>{if(counts[log.status]!==undefined)counts[log.status]++;});
+    const done=counts.Completed+counts.Missed+counts.Skipped;
+    return '<div class="progress-routine"><div class="progress-routine-name">'+escapeHTML(r.name)+'</div><div class="progress-routine-counts"><span class="good-text">'+counts.Completed+' done</span><span class="bad-text">'+counts.Missed+' missed</span><span>'+counts.Skipped+' skipped</span></div><div class="progress-track"><span style="width:'+(done?Math.round(counts.Completed/done*100):0)+'%"></span></div></div>';
+  }).join("");
+  $("routine-list").innerHTML=
+    '<section class="progress-overview"><p class="eyebrow">LAST 7 DAYS</p><div class="progress-overview-main"><div><div class="progress-number">'+consistency+'<small>%</small></div><p class="muted">Routine consistency</p></div><div class="progress-total"><strong>'+completed+'</strong><span>completed</span></div></div>'+
+    '<div class="progress-stat-grid"><div><strong>'+stats.Missed+'</strong><span>Missed</span></div><div><strong>'+stats.Skipped+'</strong><span>Skipped</span></div><div><strong>'+stats.Pending+'</strong><span>Pending</span></div></div></section>'+
+    '<section class="progress-section"><div class="section-heading"><div><p class="eyebrow">DAY BY DAY</p><h2>Your week</h2></div></div><div class="progress-days">'+(dailyRows||'<p class="muted">No activity yet.</p>')+'</div></section>'+
+    '<section class="progress-section"><div class="section-heading"><div><p class="eyebrow">ROUTINE HISTORY</p><h2>By routine</h2></div></div><div class="progress-routines">'+(routineRows||'<div class="empty-state"><h3>No routines yet</h3><p>Add a routine to start tracking consistency.</p></div>')+'</div></section>'+
+    '<section class="progress-section task-progress"><div class="section-heading"><div><p class="eyebrow">ONE-TIME PLANS</p><h2>Tasks & reminders</h2></div></div><div class="progress-stat-grid"><div><strong>'+taskStats.Completed+'</strong><span>Completed</span></div><div><strong>'+taskStats.Missed+'</strong><span>Missed</span></div><div><strong>'+taskStats.Skipped+'</strong><span>Skipped</span></div><div><strong>'+taskStats.Pending+'</strong><span>Pending</span></div></div></section>';
+}
 function switchTab(tab) {
   activeTab=tab;
   document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
@@ -531,7 +572,7 @@ function switchTab(tab) {
     renderTasks("planner");
     $("task-panel").scrollIntoView({behavior:"smooth",block:"start"});
   }
-  else if(tab==="progress") { $("add-panel").hidden=true; $("task-panel").hidden=true; $("task-section").hidden=true; const done=logs.filter(l=>l.status==="Completed").length; const total=logs.length; $("routine-list").innerHTML='<div class="progress-card"><div><p class="eyebrow">ALL-TIME COMPLETIONS</p><div class="progress-number">'+done+'</div><p class="muted">Completed routine check-ins</p></div><div class="progress-ring"><div class="ring-inner"><strong>'+total+'</strong><span>check-ins</span></div></div></div>'; }
+  else if(tab==="progress") { $("add-panel").hidden=true; $("task-panel").hidden=true; $("task-section").hidden=true; renderProgress(); }
   else if(tab==="settings") { $("add-panel").hidden=true; $("task-panel").hidden=true; $("task-section").hidden=true; $("routine-list").innerHTML='<div class="add-panel"><p class="eyebrow">PREFERENCES</p><h2>Choose your theme</h2><div class="theme-grid">'+[["black","Midnight"],["light","Light"],["slate","Slate"],["rose","Rose"],["indigo","Indigo"],["ocean","Ocean"]].map(([v,n])=>'<button class="theme-choice" data-theme="'+v+'">'+n+'</button>').join("")+'</div><p class="muted" style="margin:18px 0 8px">Signed in as</p><p>'+escapeHTML(currentUser?.email||"")+'</p><p class="muted" style="margin:18px 0 8px">Spreadsheet</p><p>My Routine Tracker</p><button class="text-button" id="sign-out-button" type="button">Sign out</button></div><div class="add-panel danger-zone"><p class="eyebrow">DANGER ZONE</p><h2>Reset all data</h2><p class="muted danger-copy">Permanently clear all tracker entries from your Google spreadsheet, including routines, completion history, categories and saved settings. Your spreadsheet and Google sign-in will be kept.</p><button class="danger-button" id="reset-data-button" type="button">Reset all data</button><div class="reset-confirm" id="reset-confirm-panel" hidden><p class="danger-copy"><strong>Are you absolutely sure?</strong> This cannot be undone. Your existing tracker records will be cleared.</p><div class="confirm-actions"><button class="text-button" id="cancel-reset-button" type="button">Cancel</button><button class="danger-button" id="confirm-reset-button" type="button">Yes, clear all data</button></div></div></div>'; document.querySelectorAll(".theme-choice").forEach(b=>b.addEventListener("click",()=>{document.documentElement.dataset.theme=b.dataset.theme==="black"?"":b.dataset.theme;localStorage.setItem("routine-tracker-theme",b.dataset.theme);toast("Theme updated");})); $("sign-out-button").addEventListener("click",signOut); $("reset-data-button").addEventListener("click",()=>{$("reset-confirm-panel").hidden=false;$("reset-data-button").hidden=true;}); $("cancel-reset-button").addEventListener("click",()=>{$("reset-confirm-panel").hidden=true;$("reset-data-button").hidden=false;}); $("confirm-reset-button").addEventListener("click",resetAllData); }
 }
 async function resetAllData() {
