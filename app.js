@@ -223,7 +223,7 @@ async function loadData() {
 }
 async function markOverdueTasksMissed() {
   const today = todayISO();
-  const overdue = tasks.filter(task => task.id && task.status==="Pending" && /^\\d{4}-\\d{2}-\\d{2}$/.test(task.date) && task.date<today);
+  const overdue = tasks.filter(task => task.id && task.status==="Pending" && /^\d{4}-\d{2}-\d{2}$/.test(task.date) && task.date<today);
   if (!overdue.length) return true;
   try {
     const sheet = await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/Tasks!A2:H");
