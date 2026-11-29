@@ -11,3 +11,7 @@
 
 /* Today date preview controls */
 .date-controls{display:flex;flex-direction:column;align-items:flex-end;gap:5px;min-width:135px}.date-picker-label{font-size:10px;color:var(--muted);letter-spacing:.4px}.date-picker{max-width:150px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:8px 9px;font:inherit;font-size:12px;min-height:36px;color-scheme:dark}.today-reset{border:0;background:none;color:var(--accent);font-size:10px;font-weight:700;padding:2px}.routine-toggle:disabled{opacity:.55;cursor:not-allowed}:root[data-theme="light"] .date-picker{color-scheme:light}@media(max-width:360px){.date-controls{min-width:118px}.date-picker{max-width:130px}}
+
+
+/* Destructive reset controls */
+.danger-zone{border-color:#8b3434;margin-top:16px}.danger-zone h2{margin:0 0 10px;font-size:19px}.danger-copy{line-height:1.6;margin:10px 0 16px}.danger-button{border:1px solid #b94a4a;border-radius:12px;background:#5a2020;color:#fff;padding:12px 15px;font-size:12px;font-weight:800}.danger-button:disabled{opacity:.6;cursor:wait}.reset-confirm{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}.confirm-actions{display:flex;align-items:center;justify-content:flex-end;gap:16px}.confirm-actions .danger-button{background:#9b2525}
