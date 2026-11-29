@@ -298,7 +298,34 @@ function switchTab(tab) {
   if(tab==="today") { $("add-panel").hidden=false; renderToday(); }
   else if(tab==="planner") { $("add-panel").hidden=false; $("routine-list").innerHTML='<div class="empty-state"><span class="empty-icon">▦</span><h3>Your planner starts here</h3><p>Your recurring routines are listed in Today. Add more below.</p></div>'; $("add-panel").scrollIntoView({behavior:"smooth",block:"start"}); }
   else if(tab==="progress") { $("add-panel").hidden=true; const done=logs.filter(l=>l.status==="Completed").length; const total=logs.length; $("routine-list").innerHTML='<div class="progress-card"><div><p class="eyebrow">ALL-TIME COMPLETIONS</p><div class="progress-number">'+done+'</div><p class="muted">Completed routine check-ins</p></div><div class="progress-ring"><div class="ring-inner"><strong>'+total+'</strong><span>check-ins</span></div></div></div>'; }
-  else if(tab==="settings") { $("add-panel").hidden=true; $("routine-list").innerHTML='<div class="add-panel"><p class="eyebrow">PREFERENCES</p><h2>Choose your theme</h2><div class="theme-grid">'+[["black","Midnight"],["light","Light"],["slate","Slate"],["rose","Rose"],["indigo","Indigo"],["ocean","Ocean"]].map(([v,n])=>'<button class="theme-choice" data-theme="'+v+'">'+n+'</button>').join("")+'</div><p class="muted" style="margin:18px 0 8px">Signed in as</p><p>'+escapeHTML(currentUser?.email||"")+'</p><p class="muted" style="margin:18px 0 8px">Spreadsheet</p><p>My Routine Tracker</p><button class="text-button" id="sign-out-button" type="button">Sign out</button></div>'; document.querySelectorAll("[data-theme]").forEach(b=>b.addEventListener("click",()=>{document.documentElement.dataset.theme=b.dataset.theme==="black"?"":b.dataset.theme;localStorage.setItem("routine-tracker-theme",b.dataset.theme);toast("Theme updated");})); $("sign-out-button").addEventListener("click",signOut); }
+  else if(tab==="settings") { $("add-panel").hidden=true; $("routine-list").innerHTML='<div class="add-panel"><p class="eyebrow">PREFERENCES</p><h2>Choose your theme</h2><div class="theme-grid">'+[["black","Midnight"],["light","Light"],["slate","Slate"],["rose","Rose"],["indigo","Indigo"],["ocean","Ocean"]].map(([v,n])=>'<button class="theme-choice" data-theme="'+v+'">'+n+'</button>').join("")+'</div><p class="muted" style="margin:18px 0 8px">Signed in as</p><p>'+escapeHTML(currentUser?.email||"")+'</p><p class="muted" style="margin:18px 0 8px">Spreadsheet</p><p>My Routine Tracker</p><button class="text-button" id="sign-out-button" type="button">Sign out</button></div><div class="add-panel danger-zone"><p class="eyebrow">DANGER ZONE</p><h2>Reset all data</h2><p class="muted danger-copy">Permanently clear all tracker entries from your Google spreadsheet, including routines, completion history, categories and saved settings. Your spreadsheet and Google sign-in will be kept.</p><button class="danger-button" id="reset-data-button" type="button">Reset all data</button><div class="reset-confirm" id="reset-confirm-panel" hidden><p class="danger-copy"><strong>Are you absolutely sure?</strong> This cannot be undone. Your existing tracker records will be cleared.</p><div class="confirm-actions"><button class="text-button" id="cancel-reset-button" type="button">Cancel</button><button class="danger-button" id="confirm-reset-button" type="button">Yes, clear all data</button></div></div></div>'; document.querySelectorAll("[data-theme]").forEach(b=>b.addEventListener("click",()=>{document.documentElement.dataset.theme=b.dataset.theme==="black"?"":b.dataset.theme;localStorage.setItem("routine-tracker-theme",b.dataset.theme);toast("Theme updated");})); $("sign-out-button").addEventListener("click",signOut); $("reset-data-button").addEventListener("click",()=>{$("reset-confirm-panel").hidden=false;$("reset-data-button").hidden=true;}); $("cancel-reset-button").addEventListener("click",()=>{$("reset-confirm-panel").hidden=true;$("reset-data-button").hidden=false;}); $("confirm-reset-button").addEventListener("click",resetAllData); }
+}
+async function resetAllData() {
+  const button = $("confirm-reset-button");
+  button.disabled = true;
+  button.textContent = "Clearing…";
+  setSync("Clearing your tracker data…");
+  try {
+    const ranges = ["Activities!A2:Z","Daily Logs!A2:Z","Categories!A2:Z","Settings!A2:Z"];
+    await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values:batchClear", {
+      method:"POST",
+      body:JSON.stringify({ranges})
+    });
+    routines = [];
+    logs = [];
+    localStorage.removeItem("routine-tracker-theme");
+    delete document.documentElement.dataset.theme;
+    selectedDateISO = todayISO();
+    renderToday();
+    setSync("Your tracker has been reset");
+    toast("All tracker data cleared. Your spreadsheet is ready for a fresh start.");
+    switchTab("settings");
+  } catch(err) {
+    setSync("Could not reset your data — try again",true);
+    toast(friendlyError(err));
+    button.disabled = false;
+    button.textContent = "Yes, clear all data";
+  }
 }
 function signOut() {
   if(accessToken && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(accessToken,()=>{});
