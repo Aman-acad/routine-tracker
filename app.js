@@ -12,6 +12,7 @@ let routines = [];
 let logs = [];
 let tokenClient = null;
 let activeTab = "today";
+let selectedDateISO = todayISO();
 
 const $ = (id) => document.getElementById(id);
 const todayISO = () => {
@@ -194,15 +195,16 @@ async function loadData() {
   })).filter(r=>r.active);
   logs = (values[1]?.values || []).map(r=>({id:r[0],activityId:r[1],date:r[2],status:r[3],completedAt:r[4]||""}));
 }
-function logFor(id) { return logs.find(l=>l.activityId===id && l.date===todayISO()); }
+function logFor(id, date=selectedDateISO) { return logs.find(l=>l.activityId===id && l.date===date); }
 function renderToday() {
-  const date = new Date();
-  $("today-label").textContent = date.toLocaleDateString(undefined,{weekday:"long"}).toUpperCase();
-  $("date-chip").textContent = date.toLocaleDateString(undefined,{day:"numeric",month:"short"});
+  const date = new Date(selectedDateISO + "T00:00:00");
+  $("today-label").textContent = selectedDateISO===todayISO() ? "TODAY" : "DATE PREVIEW";
+  $("view-date").value = selectedDateISO;
+  $("view-today-button").hidden = selectedDateISO===todayISO();
   const firstName = currentUser?.given_name || (currentUser?.name||"").split(" ")[0] || "there";
   $("greeting").textContent = "Hello, " + firstName + ".";
   const today = routines.filter(r=>isScheduled(r,date));
-  const completed = today.filter(r=>logFor(r.id)?.status==="Completed").length;
+  const completed = today.filter(r=>logFor(r.id,selectedDateISO)?.status==="Completed").length;
   const percent = today.length ? Math.round(completed/today.length*100) : 0;
   $("completion-percent").textContent = percent;
   $("completed-count").textContent = completed + "/" + today.length;
@@ -210,8 +212,9 @@ function renderToday() {
   $("progress-ring").setAttribute("aria-label",percent+" percent completed");
   $("progress-caption").textContent = today.length ? (percent===100 ? "You showed up for yourself today." : completed ? "Keep your momentum going." : "One small step is enough to begin.") : "A fresh start. Add your first routine.";
   $("routine-list").innerHTML = today.length ? today.map(r=>{
-    const done = logFor(r.id)?.status==="Completed";
-    return '<article class="routine-card"><button class="routine-toggle '+(done?"done":"")+'" data-complete="'+escapeHTML(r.id)+'" aria-label="'+(done?"Mark pending":"Mark completed")+'" type="button">'+(done?"✓":"")+'</button><div class="routine-info"><div class="routine-name">'+escapeHTML(r.name)+'</div><div class="routine-meta">'+escapeHTML([r.category,r.time].filter(Boolean).join(" · ") || "Daily routine")+'</div></div><span class="status-pill '+(done?"done":"")+'">'+(done?"Done":"Pending")+'</span></article>';
+    const done = logFor(r.id,selectedDateISO)?.status==="Completed";
+    const previewOnly = selectedDateISO!==todayISO();
+    return '<article class="routine-card"><button class="routine-toggle '+(done?"done":"")+'" data-complete="'+escapeHTML(r.id)+'" aria-label="'+(done?"Mark pending":"Mark completed")+'" type="button" '+(previewOnly?'disabled title="Completion can only be changed for today"':'')+'>'+(done?"✓":"")+'</button><div class="routine-info"><div class="routine-name">'+escapeHTML(r.name)+'</div><div class="routine-meta">'+escapeHTML([r.category,r.time].filter(Boolean).join(" · ") || "Daily routine")+'</div></div><span class="status-pill '+(done?"done":"")+'">'+(done?"Done":"Pending")+'</span></article>';
   }).join("") : '<div class="empty-state"><span class="empty-icon">✦</span><h3>Start with one small promise</h3><p>Add a routine and make today count.</p></div>';
   $("routine-list").querySelectorAll("[data-complete]").forEach(btn=>btn.addEventListener("click",()=>toggleRoutine(btn.dataset.complete)));
 }
@@ -237,6 +240,7 @@ function isScheduled(r,date) {
 }
 async function toggleRoutine(id) {
   const existing = logFor(id);
+  if (selectedDateISO!==todayISO()) return;
   const next = existing?.status==="Completed" ? "Pending" : "Completed";
   const stamp = new Date().toISOString();
   setSync("Saving your progress…");
@@ -252,7 +256,7 @@ async function toggleRoutine(id) {
       }
       existing.status=next; existing.completedAt=next==="Completed"?stamp:"";
     } else {
-      const record = ["log_"+crypto.randomUUID(),id,todayISO(),next,next==="Completed"?stamp:"",""];
+      const record = ["log_"+crypto.randomUUID(),id,selectedDateISO,next,next==="Completed"?stamp:"",""];
       await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/"+encodeURIComponent("Daily Logs!A:F")+":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",{
         method:"POST",body:JSON.stringify({values:[record]})
       });
@@ -309,6 +313,16 @@ function init() {
   $("sign-in-button").addEventListener("click",signIn);
   $("routine-form").addEventListener("submit",addRoutine);
   $("routine-frequency").addEventListener("change", updateFrequencyFields);
+  $("view-date").value = selectedDateISO;
+  $("view-date").addEventListener("change", () => {
+    if (!$("view-date").value) return;
+    selectedDateISO = $("view-date").value;
+    renderToday();
+  });
+  $("view-today-button").addEventListener("click", () => {
+    selectedDateISO = todayISO();
+    renderToday();
+  });
   updateFrequencyFields();
   $("add-routine-shortcut").addEventListener("click",()=>$("routine-name").focus());
   document.querySelectorAll(".nav-item").forEach(b=>b.addEventListener("click",()=>switchTab(b.dataset.tab)));
