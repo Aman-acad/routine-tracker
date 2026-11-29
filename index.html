@@ -67,6 +67,11 @@
           <div class="empty-state"><span class="empty-icon">✦</span><h3>Start with one small promise</h3><p>Add a routine and make today count.</p></div>
         </div>
 
+        <section class="task-section" id="task-section">
+          <div class="section-heading"><div><p class="eyebrow">ONE-TIME PLANS</p><h2>Tasks & reminders</h2></div></div>
+          <div class="task-list" id="task-list"><div class="empty-state"><h3>No tasks for this date</h3><p>Add a one-time task in Planner.</p></div></div>
+        </section>
+
         <section class="add-panel" id="add-panel">
           <div class="section-heading compact"><div><p class="eyebrow">BUILD YOUR DAY</p><h2>Add a routine</h2></div></div>
           <form id="routine-form">
@@ -107,6 +112,24 @@
             </div>
             <button class="primary-button" type="submit" id="add-routine-button">Add routine</button>
             <p class="error-message" id="form-error" role="alert"></p>
+          </form>
+        </section>
+
+        <section class="add-panel task-panel" id="task-panel" hidden>
+          <div class="section-heading compact"><div><p class="eyebrow">PLAN SOMETHING ONCE</p><h2>Add a task or reminder</h2></div></div>
+          <form id="task-form">
+            <label for="task-name">Task name</label>
+            <input id="task-name" name="name" maxlength="100" placeholder="e.g. Pay electricity bill" required>
+            <label for="task-description">Description <span>(optional)</span></label>
+            <textarea id="task-description" name="description" maxlength="500" rows="3" placeholder="Add a note or details"></textarea>
+            <div class="form-row">
+              <div class="form-field"><label for="task-date">Scheduled date</label><input id="task-date" name="date" type="date" required></div>
+              <div class="form-field"><label for="task-time">Time <span>(optional)</span></label><input id="task-time" name="time" type="time"></div>
+            </div>
+            <label for="task-category">Category <span>(optional)</span></label>
+            <select id="task-category" name="category"><option value="">No category</option><option>Health & Fitness</option><option>Learning</option><option>Work</option><option>Personal</option><option>Daily Essentials</option></select>
+            <button class="primary-button" type="submit" id="add-task-button">Add task</button>
+            <p class="error-message" id="task-form-error" role="alert"></p>
           </form>
         </section>
 
