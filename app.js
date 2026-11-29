@@ -252,10 +252,40 @@ function renderTasks(mode="today") {
   list.innerHTML = sorted.length ? sorted.map(task => {
     const status = task.status || "Pending";
     const meta = [task.date,task.time,task.category].filter(Boolean).join(" · ");
+    const actions = status==="Pending"
+      ? '<div class="task-actions"><button type="button" class="task-action complete" data-task-status="Completed" data-task-id="'+escapeHTML(task.id)+'">Complete</button><button type="button" class="task-action skip" data-task-status="Skipped" data-task-id="'+escapeHTML(task.id)+'">Skip</button></div>'
+      : '<div class="task-actions"><button type="button" class="task-action pending" data-task-status="Pending" data-task-id="'+escapeHTML(task.id)+'">Mark pending</button></div>';
     return '<article class="task-card"><div class="task-info"><div class="task-name">'+escapeHTML(task.name)+'</div>'+
       (task.description?'<div class="task-description">'+escapeHTML(task.description)+'</div>':'')+
-      '<div class="task-meta">'+escapeHTML(meta)+'</div></div><span class="status-pill">'+escapeHTML(status)+'</span></article>';
+      '<div class="task-meta">'+escapeHTML(meta)+'</div>'+actions+'</div><span class="status-pill task-status '+status.toLowerCase()+'">'+escapeHTML(status)+'</span></article>';
   }).join("") : '<div class="empty-state"><h3>No '+(mode==="planner"?"pending tasks":"tasks for this date")+'</h3><p>'+(mode==="planner"?"Add a one-time task or reminder below.":"Your one-time plans will appear here.")+'</p></div>';
+  list.querySelectorAll("[data-task-status]").forEach(button=>button.addEventListener("click",()=>updateTaskStatus(button.dataset.taskId,button.dataset.taskStatus,mode)));
+}
+async function updateTaskStatus(id,nextStatus,mode="today") {
+  const task = tasks.find(item=>item.id===id);
+  if (!task || !["Pending","Completed","Skipped"].includes(nextStatus) || task.status===nextStatus) return;
+  const buttons = $("task-list").querySelectorAll('[data-task-id="'+CSS.escape(id)+'"]');
+  buttons.forEach(button=>button.disabled=true);
+  setSync("Updating task status…");
+  try {
+    const sheet = await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/Tasks!A:H");
+    const rows = sheet.values || [];
+    const rowIndex = rows.findIndex((row,index)=>index>0 && row[0]===id);
+    if (rowIndex<1) throw new Error("Could not find this task in your Google Sheet. Refresh and try again.");
+    const sheetRow = rowIndex+1;
+    await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/"+encodeURIComponent("Tasks!G"+sheetRow)+"?valueInputOption=RAW",{
+      method:"PUT",body:JSON.stringify({values:[[nextStatus]]})
+    });
+    task.status=nextStatus;
+    renderTasks(mode);
+    if (mode==="today") renderTasks("today");
+    toast("Task marked "+nextStatus.toLowerCase());
+    setSync("Synced with your Google Sheet");
+  } catch(err) {
+    buttons.forEach(button=>button.disabled=false);
+    setSync("Could not update task — try again",true);
+    toast(friendlyError(err));
+  }
 }
 function dateISO(date) {
   return [date.getFullYear(),String(date.getMonth()+1).padStart(2,"0"),String(date.getDate()).padStart(2,"0")].join("-");
