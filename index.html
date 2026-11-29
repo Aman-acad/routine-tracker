@@ -68,6 +68,31 @@
           <form id="routine-form">
             <label for="routine-name">Routine name</label>
             <input id="routine-name" name="name" maxlength="80" placeholder="e.g. Morning walk" required>
+            <label for="routine-frequency">Repeat</label>
+            <select id="routine-frequency" name="frequency">
+              <option value="Daily">Every day</option>
+              <option value="Weekdays">Weekdays (Mon–Fri)</option>
+              <option value="Selected days">Selected days</option>
+              <option value="Every 2 days">Every other day</option>
+              <option value="Every 3 days">Every 3 days</option>
+              <option value="Custom interval">Custom interval</option>
+            </select>
+            <div id="selected-days-field" class="form-field" hidden>
+              <span class="field-label">Choose weekdays</span>
+              <div class="weekday-options">
+                <label><input type="checkbox" name="days" value="1"> Mon</label>
+                <label><input type="checkbox" name="days" value="2"> Tue</label>
+                <label><input type="checkbox" name="days" value="3"> Wed</label>
+                <label><input type="checkbox" name="days" value="4"> Thu</label>
+                <label><input type="checkbox" name="days" value="5"> Fri</label>
+                <label><input type="checkbox" name="days" value="6"> Sat</label>
+                <label><input type="checkbox" name="days" value="0"> Sun</label>
+              </div>
+            </div>
+            <div id="interval-field" class="form-field" hidden>
+              <label for="routine-interval">Repeat every (days)</label>
+              <input id="routine-interval" name="interval" type="number" min="2" max="365" value="4">
+            </div>
             <div class="form-row">
               <div class="form-field"><label for="routine-time">Reminder time <span>(optional)</span></label><input id="routine-time" name="time" type="time"></div>
               <div class="form-field"><label for="routine-category">Category</label>
