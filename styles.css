@@ -5,3 +5,6 @@
 @media(min-width:600px){.app-shell{border-left:1px solid #1c1c1c;border-right:1px solid #1c1c1c}.welcome-panel{padding-top:70px}}@media(max-width:360px){.app-shell{padding-left:15px;padding-right:15px}.progress-card{padding:17px}.progress-ring{width:96px;height:96px}.ring-inner{width:77px;height:77px}.form-row{grid-template-columns:1fr}}
 
 .theme-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}.theme-choice{border:1px solid var(--line);border-radius:12px;background:var(--surface-2);color:var(--text);padding:13px 10px;font-size:12px;font-weight:700}.theme-choice:focus,.theme-choice:hover{border-color:var(--accent)}
+
+/* Ensure the first-screen Google sign-in control remains visible before authentication. */
+#welcome-screen:not([hidden]) #sign-in-button{display:flex!important;visibility:visible!important;opacity:1!important;min-height:56px;position:relative;z-index:2}
