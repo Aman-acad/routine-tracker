@@ -208,7 +208,8 @@ async function toggleRoutine(id) {
 }
 async function addRoutine(event) {
   event.preventDefault(); showError("form-error","");
-  const form = new FormData(event.currentTarget);
+  const formElement = event.currentTarget;
+  const form = new FormData(formElement);
   const name = String(form.get("name")||"").trim();
   if (!name) return;
   const id = "activity_"+crypto.randomUUID();
@@ -219,7 +220,7 @@ async function addRoutine(event) {
       method:"POST",body:JSON.stringify({values:[row]})
     });
     routines.push({id,name,type:"Recurring",category:row[3],time:row[9],active:true,frequency:"Daily"});
-    event.currentTarget.reset(); renderToday(); toast("Routine added to your tracker");
+    formElement.reset(); renderToday(); toast("Routine added to your tracker");
     setSync("Synced with your Google Sheet");
   } catch(err) { showError("form-error",friendlyError(err)); }
   finally { $("add-routine-button").disabled=false; $("add-routine-button").textContent="Add routine"; }
