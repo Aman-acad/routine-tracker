@@ -221,31 +221,53 @@ async function loadData() {
     category:r[5]||"",status:r[6]||"Pending",createdAt:r[7]||""
   }));
 }
+function normalizeTaskDate(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  let match = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (match) return match[1]+"-"+match[2].padStart(2,"0")+"-"+match[3].padStart(2,"0");
+  match = raw.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+  if (match) {
+    // Google Sheets may return dates in the spreadsheet's local day/month format.
+    let day=Number(match[1]), month=Number(match[2]);
+    if (day<=12 && month>12) [day,month]=[month,day];
+    return match[3]+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");
+  }
+  return "";
+}
 async function markOverdueTasksMissed() {
   const today = todayISO();
-  const overdue = tasks.filter(task => task.id && task.status==="Pending" && /^\d{4}-\d{2}-\d{2}$/.test(task.date) && task.date<today);
-  if (!overdue.length) return true;
+  const overdueIds = new Set(tasks.filter(task =>
+    task.id && String(task.status||"Pending").trim().toLowerCase()==="pending" &&
+    normalizeTaskDate(task.date) && normalizeTaskDate(task.date)<today
+  ).map(task=>task.id));
+  if (!overdueIds.size) return true;
   try {
     const sheet = await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/Tasks!A2:H");
     const rows = sheet.values || [];
     const updates = [];
+    const updatedIds = new Set();
     rows.forEach((row,index) => {
-      if (row[0] && overdue.some(task=>task.id===row[0]) && row[6]==="Pending") {
+      const id=String(row[0]||"");
+      if (id && overdueIds.has(id) && String(row[6]||"Pending").trim().toLowerCase()==="pending") {
         updates.push({range:"Tasks!G"+(index+2),values:[["Missed"]]});
+        updatedIds.add(id);
       }
     });
     if (updates.length) {
       await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values:batchUpdate",{
         method:"POST",body:JSON.stringify({valueInputOption:"RAW",data:updates})
       });
-      const ids = new Set(overdue.map(task=>task.id));
-      tasks.forEach(task=>{if(ids.has(task.id)) task.status="Missed";});
+      tasks.forEach(task=>{if(updatedIds.has(task.id)) task.status="Missed";});
       toast(updates.length+" overdue task"+(updates.length===1?"":"s")+" marked Missed");
+    }
+    if (updatedIds.size !== overdueIds.size) {
+      console.warn("Some overdue tasks were not matched to rows in Tasks sheet.",{overdueIds:[...overdueIds],updatedIds:[...updatedIds]});
     }
     return true;
   } catch(err) {
-    console.warn("Could not mark overdue tasks as missed:",err);
-    toast("Could not update overdue tasks. Please refresh to retry.");
+    console.error("Could not mark overdue tasks as missed:",err);
+    toast("Could not update overdue tasks: "+(err.message||"please check your connection"));
     return false;
   }
 }
