@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="A personal routine and consistency tracker.">
+  <title>Routine Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Routine Tracker home">
+        <span class="brand-mark">R</span>
+        <span>Routine Tracker</span>
+      </a>
+      <button class="avatar-button" id="account-button" type="button" aria-label="Account" hidden>
+        <span id="avatar-initials">U</span>
+      </button>
+    </header>
+
+    <main>
+      <section class="welcome-panel" id="welcome-screen">
+        <div class="welcome-art" aria-hidden="true">
+          <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+          <div class="welcome-check">✓</div>
+        </div>
+        <p class="eyebrow">SMALL STEPS. REAL PROGRESS.</p>
+        <h1>Make consistency<br>your superpower.</h1>
+        <p class="welcome-copy">A calm space to plan your day, keep your promises, and see how far you've come.</p>
+        <button class="primary-button google-button" id="sign-in-button" type="button">
+          <span class="google-g" aria-hidden="true">G</span> Continue with Google
+        </button>
+        <p class="privacy-note">Your routines are saved in a spreadsheet in your own Google Drive.</p>
+        <p class="error-message" id="auth-error" role="alert"></p>
+      </section>
+
+      <section id="tracker-screen" hidden>
+        <div class="greeting-row">
+          <div><p class="eyebrow" id="today-label">TODAY</p><h1 id="greeting">Your day, your pace.</h1></div>
+          <span class="date-chip" id="date-chip"></span>
+        </div>
+
+        <section class="progress-card" aria-labelledby="progress-title">
+          <div class="progress-copy">
+            <p class="eyebrow" id="progress-title">DAILY PROGRESS</p>
+            <div class="progress-number"><span id="completion-percent">0</span><small>%</small></div>
+            <p class="muted" id="progress-caption">A fresh start. Let's begin.</p>
+          </div>
+          <div class="progress-ring" id="progress-ring" role="img" aria-label="0 percent completed">
+            <div class="ring-inner"><strong id="completed-count">0/0</strong><span>done</span></div>
+          </div>
+        </section>
+
+        <div class="section-heading">
+          <div><p class="eyebrow">YOUR CHECKLIST</p><h2>Today's routines</h2></div>
+          <button class="text-button" id="add-routine-shortcut" type="button">+ Add</button>
+        </div>
+        <div class="routine-list" id="routine-list">
+          <div class="empty-state"><span class="empty-icon">✦</span><h3>Start with one small promise</h3><p>Add a routine and make today count.</p></div>
+        </div>
+
+        <section class="add-panel" id="add-panel">
+          <div class="section-heading compact"><div><p class="eyebrow">BUILD YOUR DAY</p><h2>Add a routine</h2></div></div>
+          <form id="routine-form">
+            <label for="routine-name">Routine name</label>
+            <input id="routine-name" name="name" maxlength="80" placeholder="e.g. Morning walk" required>
+            <div class="form-row">
+              <div class="form-field"><label for="routine-time">Reminder time <span>(optional)</span></label><input id="routine-time" name="time" type="time"></div>
+              <div class="form-field"><label for="routine-category">Category</label>
+                <select id="routine-category" name="category">
+                  <option value="">No category</option><option>Health & Fitness</option><option>Learning</option><option>Work</option><option>Personal</option><option>Daily Essentials</option>
+                </select>
+              </div>
+            </div>
+            <button class="primary-button" type="submit" id="add-routine-button">Add routine</button>
+            <p class="error-message" id="form-error" role="alert"></p>
+          </form>
+        </section>
+
+        <section class="sync-line"><span class="sync-dot" id="sync-dot"></span><span id="sync-status">Connected to Google Sheets</span></section>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" id="bottom-nav" aria-label="Main navigation" hidden>
+      <button class="nav-item active" data-tab="today" type="button"><span>⌂</span>Today</button>
+      <button class="nav-item" data-tab="planner" type="button"><span>▦</span>Planner</button>
+      <button class="nav-item" data-tab="progress" type="button"><span>↗</span>Progress</button>
+      <button class="nav-item" data-tab="settings" type="button"><span>⚙</span>Settings</button>
+    </nav>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+</body>
+</html>
