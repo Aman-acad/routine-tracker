@@ -39,3 +39,27 @@
 .task-action:disabled{opacity:.55;cursor:wait}
 .task-status.completed{color:var(--good);background:#153225}
 .task-status.skipped{color:var(--muted);background:var(--surface-2)}
+
+
+/* Progress tab */
+.progress-overview,.progress-section{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin:18px 0}
+.progress-overview-main{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.progress-overview .progress-number{font-size:48px;margin:8px 0}
+.progress-total{display:flex;flex-direction:column;align-items:center;justify-content:center;width:86px;height:86px;border-radius:50%;border:1px solid var(--line);background:var(--surface-2)}
+.progress-total strong{font-size:24px}.progress-total span{font-size:10px;color:var(--muted)}
+.progress-stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:18px}
+.progress-stat-grid>div{display:flex;flex-direction:column;gap:4px;padding:11px 8px;border-radius:12px;background:var(--surface-2);min-width:0}
+.progress-stat-grid strong{font-size:20px}.progress-stat-grid span{font-size:10px;color:var(--muted)}
+.progress-days,.progress-routines{display:grid;gap:15px}
+.progress-day-top{display:flex;justify-content:space-between;gap:10px;font-size:11px;margin-bottom:7px}
+.progress-day-top span,.progress-day-meta{color:var(--muted)}
+.progress-track{height:7px;border-radius:20px;background:var(--surface-2);overflow:hidden}
+.progress-track span{display:block;height:100%;border-radius:20px;background:var(--good)}
+.progress-day-meta{display:flex;gap:12px;flex-wrap:wrap;font-size:9px;margin-top:6px}
+.progress-routine{padding-bottom:13px;border-bottom:1px solid var(--line)}
+.progress-routine:last-child{border-bottom:0;padding-bottom:0}
+.progress-routine-name{font-size:13px;font-weight:750;margin-bottom:7px}
+.progress-routine-counts{display:flex;gap:12px;flex-wrap:wrap;font-size:10px;color:var(--muted);margin-bottom:8px}
+.good-text{color:var(--good)}.bad-text{color:var(--bad)}
+.task-progress .progress-stat-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:360px){.progress-overview,.progress-section{padding:14px}.progress-day-meta{gap:8px}.task-progress .progress-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
