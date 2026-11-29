@@ -1,0 +1,251 @@
+/* Routine Tracker — browser-only Google OAuth + Sheets storage.
+   The OAuth Client ID is public. Never add a client secret here. */
+const GOOGLE_CLIENT_ID = "753643067184-nvcqc2stpo30lravo97tbtqi6ju5nl1t.apps.googleusercontent.com";
+const SCOPES = "openid email profile https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets";
+const STORAGE_KEY = "routine-tracker-spreadsheet-id";
+let accessToken = null;
+let currentUser = null;
+let spreadsheetId = localStorage.getItem(STORAGE_KEY);
+let routines = [];
+let logs = [];
+let tokenClient = null;
+let activeTab = "today";
+
+const $ = (id) => document.getElementById(id);
+const todayISO = () => {
+  const d = new Date();
+  return [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
+};
+const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function toast(message) {
+  const el = $("toast"); el.textContent = message; el.classList.add("show");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+function setSync(message, error=false) {
+  $("sync-status").textContent = message;
+  $("sync-dot").style.background = error ? "var(--bad)" : "var(--good)";
+}
+function showError(id, message) { $(id).textContent = message || ""; }
+function googleReady() {
+  return new Promise((resolve, reject) => {
+    let tries = 0;
+    const check = () => {
+      if (window.google?.accounts?.oauth2) return resolve();
+      if (++tries > 60) return reject(new Error("Google sign-in could not load. Check your internet connection and refresh."));
+      setTimeout(check, 150);
+    };
+    check();
+  });
+}
+async function signIn() {
+  showError("auth-error", "");
+  $("sign-in-button").disabled = true;
+  $("sign-in-button").textContent = "Connecting…";
+  try {
+    await googleReady();
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: SCOPES,
+      callback: async (response) => {
+        $("sign-in-button").disabled = false;
+        $("sign-in-button").innerHTML = '<span class="google-g" aria-hidden="true">G</span> Continue with Google';
+        if (response.error) {
+          showError("auth-error", "Google sign-in was not completed. Please try again.");
+          return;
+        }
+        accessToken = response.access_token;
+        try { await initializeUser(); }
+        catch (err) {
+          console.error(err); showError("auth-error", friendlyError(err));
+        }
+      },
+      error_callback: (err) => {
+        $("sign-in-button").disabled = false;
+        $("sign-in-button").innerHTML = '<span class="google-g" aria-hidden="true">G</span> Continue with Google';
+        showError("auth-error", err?.message || "Google sign-in was interrupted.");
+      }
+    });
+    tokenClient.requestAccessToken({prompt:"consent"});
+  } catch (err) {
+    $("sign-in-button").disabled = false;
+    $("sign-in-button").innerHTML = '<span class="google-g" aria-hidden="true">G</span> Continue with Google';
+    showError("auth-error", err.message);
+  }
+}
+function friendlyError(err) {
+  const msg = String(err?.message || err);
+  if (/403|permission|access/i.test(msg)) return "Google denied access. Check that Sheets API and Drive API are enabled and your account is a test user.";
+  if (/origin|unauthorized_client/i.test(msg)) return "This website is not authorized in your Google OAuth client. Check the JavaScript origin.";
+  return msg;
+}
+async function api(url, options={}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: {...(options.headers||{}), Authorization: "Bearer " + accessToken,
+      ...(options.body ? {"Content-Type":"application/json"} : {})}
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error?.message || ("Google API error (" + response.status + ")"));
+  return data;
+}
+async function initializeUser() {
+  setSync("Connecting to your Google Drive…");
+  const user = await api("https://www.googleapis.com/oauth2/v3/userinfo");
+  currentUser = user;
+  $("avatar-initials").textContent = (user.name || user.email || "U").trim().charAt(0).toUpperCase();
+  $("account-button").hidden = false;
+  const storedId = localStorage.getItem(STORAGE_KEY);
+  if (storedId) {
+    try {
+      await api("https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(storedId));
+      spreadsheetId = storedId;
+    } catch (_) { spreadsheetId = null; localStorage.removeItem(STORAGE_KEY); }
+  }
+  if (!spreadsheetId) spreadsheetId = await findOrCreateSpreadsheet();
+  localStorage.setItem(STORAGE_KEY, spreadsheetId);
+  await loadData();
+  $("welcome-screen").hidden = true;
+  $("tracker-screen").hidden = false;
+  $("bottom-nav").hidden = false;
+  renderToday();
+  setSync("Synced with your Google Sheet");
+}
+async function findOrCreateSpreadsheet() {
+  setSync("Looking for your tracker spreadsheet…");
+  const q = encodeURIComponent("name='My Routine Tracker' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false");
+  const found = await api("https://www.googleapis.com/drive/v3/files?q=" + q + "&fields=files(id,name)&pageSize=10");
+  if (found.files?.length) return found.files[0].id;
+  setSync("Creating your personal tracker…");
+  const created = await api("https://sheets.googleapis.com/v4/spreadsheets", {
+    method:"POST",
+    body:JSON.stringify({
+      properties:{title:"My Routine Tracker"},
+      sheets:[
+        {properties:{title:"Activities",gridProperties:{frozenRowCount:1}}},
+        {properties:{title:"Daily Logs",gridProperties:{frozenRowCount:1}}},
+        {properties:{title:"Categories",gridProperties:{frozenRowCount:1}}},
+        {properties:{title:"Settings",gridProperties:{frozenRowCount:1}}}
+      ]
+    })
+  });
+  const id = created.spreadsheetId;
+  const headers = [
+    ["Activities!A1:L1",[["Activity ID","Name","Type","Category","Description","Start Date","End Date","Frequency","Selected Days","Reminder Time","Active Status","Created At"]]],
+    ["Daily Logs!A1:F1",[["Log ID","Activity ID","Scheduled Date","Status","Completion Timestamp","Notes"]]],
+    ["Categories!A1:C1",[["Category ID","Name","Created At"]]],
+    ["Settings!A1:B1",[["Setting Name","Setting Value"]]]
+  ];
+  await api("https://sheets.googleapis.com/v4/spreadsheets/" + id + "/values:batchUpdate", {
+    method:"POST", body:JSON.stringify({valueInputOption:"RAW",data:headers.map(([range,values])=>({range,values}))})
+  });
+  return id;
+}
+async function loadData() {
+  const ranges = ["Activities!A2:L","Daily Logs!A2:F"];
+  const data = await api("https://sheets.googleapis.com/v4/spreadsheets/" + spreadsheetId + "/values:batchGet?ranges=" + ranges.map(encodeURIComponent).join("&ranges="));
+  const values = data.valueRanges || [];
+  routines = (values[0]?.values || []).map(r => ({
+    id:r[0], name:r[1], type:r[2]||"Routine", category:r[3]||"", description:r[4]||"",
+    startDate:r[5]||"", endDate:r[6]||"", frequency:r[7]||"Daily", days:r[8]||"",
+    time:r[9]||"", active:r[10] !== "FALSE"
+  })).filter(r=>r.active);
+  logs = (values[1]?.values || []).map(r=>({id:r[0],activityId:r[1],date:r[2],status:r[3],completedAt:r[4]||""}));
+}
+function logFor(id) { return logs.find(l=>l.activityId===id && l.date===todayISO()); }
+function renderToday() {
+  const date = new Date();
+  $("today-label").textContent = date.toLocaleDateString(undefined,{weekday:"long"}).toUpperCase();
+  $("date-chip").textContent = date.toLocaleDateString(undefined,{day:"numeric",month:"short"});
+  const firstName = currentUser?.given_name || (currentUser?.name||"").split(" ")[0] || "there";
+  $("greeting").textContent = "Hello, " + firstName + ".";
+  const today = routines.filter(r=>isScheduled(r,date));
+  const completed = today.filter(r=>logFor(r.id)?.status==="Completed").length;
+  const percent = today.length ? Math.round(completed/today.length*100) : 0;
+  $("completion-percent").textContent = percent;
+  $("completed-count").textContent = completed + "/" + today.length;
+  $("progress-ring").style.background = "conic-gradient(var(--accent) " + (percent*3.6) + "deg,#363636 0deg)";
+  $("progress-ring").setAttribute("aria-label",percent+" percent completed");
+  $("progress-caption").textContent = today.length ? (percent===100 ? "You showed up for yourself today." : completed ? "Keep your momentum going." : "One small step is enough to begin.") : "A fresh start. Add your first routine.";
+  $("routine-list").innerHTML = today.length ? today.map(r=>{
+    const done = logFor(r.id)?.status==="Completed";
+    return '<article class="routine-card"><button class="routine-toggle '+(done?"done":"")+'" data-complete="'+escapeHTML(r.id)+'" aria-label="'+(done?"Mark pending":"Mark completed")+'" type="button">'+(done?"✓":"")+'</button><div class="routine-info"><div class="routine-name">'+escapeHTML(r.name)+'</div><div class="routine-meta">'+escapeHTML([r.category,r.time].filter(Boolean).join(" · ") || "Daily routine")+'</div></div><span class="status-pill '+(done?"done":"")+'">'+(done?"Done":"Pending")+'</span></article>';
+  }).join("") : '<div class="empty-state"><span class="empty-icon">✦</span><h3>Start with one small promise</h3><p>Add a routine and make today count.</p></div>';
+  $("routine-list").querySelectorAll("[data-complete]").forEach(btn=>btn.addEventListener("click",()=>toggleRoutine(btn.dataset.complete)));
+}
+function isScheduled(r,date) {
+  if (r.startDate && r.startDate>todayISO()) return false;
+  if (r.endDate && r.endDate<todayISO()) return false;
+  const days = String(r.days||"").split(",").filter(Boolean).map(Number);
+  if (r.frequency==="Weekdays") return date.getDay()>=1 && date.getDay()<=5;
+  if (r.frequency==="Selected days" && days.length) return days.includes(date.getDay());
+  return true;
+}
+async function toggleRoutine(id) {
+  const existing = logFor(id);
+  const next = existing?.status==="Completed" ? "Pending" : "Completed";
+  const stamp = new Date().toISOString();
+  setSync("Saving your progress…");
+  try {
+    if (existing) {
+      const all = await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/Daily Logs!A:F");
+      const rows = all.values || [];
+      const rowIndex = rows.findIndex((r,i)=>i>0 && r[0]===existing.id);
+      if (rowIndex>=0) {
+        await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/"+encodeURIComponent("Daily Logs!D"+(rowIndex+1)+":E"+(rowIndex+1))+"?valueInputOption=USER_ENTERED",{
+          method:"PUT",body:JSON.stringify({values:[[next,next==="Completed"?stamp:""]]})
+        });
+      }
+      existing.status=next; existing.completedAt=next==="Completed"?stamp:"";
+    } else {
+      const record = ["log_"+crypto.randomUUID(),id,todayISO(),next,next==="Completed"?stamp:"",""];
+      await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/"+encodeURIComponent("Daily Logs!A:F")+":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",{
+        method:"POST",body:JSON.stringify({values:[record]})
+      });
+      logs.push({id:record[0],activityId:id,date:record[2],status:next,completedAt:record[4]});
+    }
+    renderToday(); setSync("Synced with your Google Sheet");
+  } catch(err) { setSync("Could not save — try again",true); toast(friendlyError(err)); }
+}
+async function addRoutine(event) {
+  event.preventDefault(); showError("form-error","");
+  const form = new FormData(event.currentTarget);
+  const name = String(form.get("name")||"").trim();
+  if (!name) return;
+  const id = "activity_"+crypto.randomUUID();
+  const row = [id,name,"Recurring",String(form.get("category")||""),"",todayISO(),"","Daily","",String(form.get("time")||""),"TRUE",new Date().toISOString()];
+  $("add-routine-button").disabled=true; $("add-routine-button").textContent="Saving…";
+  try {
+    await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/"+encodeURIComponent("Activities!A:L")+":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",{
+      method:"POST",body:JSON.stringify({values:[row]})
+    });
+    routines.push({id,name,type:"Recurring",category:row[3],time:row[9],active:true,frequency:"Daily"});
+    event.currentTarget.reset(); renderToday(); toast("Routine added to your tracker");
+    setSync("Synced with your Google Sheet");
+  } catch(err) { showError("form-error",friendlyError(err)); }
+  finally { $("add-routine-button").disabled=false; $("add-routine-button").textContent="Add routine"; }
+}
+function switchTab(tab) {
+  activeTab=tab;
+  document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
+  if(tab==="today") { $("add-panel").hidden=false; renderToday(); }
+  else if(tab==="planner") { $("add-panel").hidden=false; $("routine-list").innerHTML='<div class="empty-state"><span class="empty-icon">▦</span><h3>Your planner starts here</h3><p>Your recurring routines are listed in Today. Add more below.</p></div>'; $("add-panel").scrollIntoView({behavior:"smooth",block:"start"}); }
+  else if(tab==="progress") { $("add-panel").hidden=true; const done=logs.filter(l=>l.status==="Completed").length; const total=logs.length; $("routine-list").innerHTML='<div class="progress-card"><div><p class="eyebrow">ALL-TIME COMPLETIONS</p><div class="progress-number">'+done+'</div><p class="muted">Completed routine check-ins</p></div><div class="progress-ring"><div class="ring-inner"><strong>'+total+'</strong><span>check-ins</span></div></div></div>'; }
+  else if(tab==="settings") { $("add-panel").hidden=true; $("routine-list").innerHTML='<div class="add-panel"><p class="eyebrow">PREFERENCES</p><h2>Choose your theme</h2><div class="theme-grid">'+[["black","Midnight"],["light","Light"],["slate","Slate"],["rose","Rose"],["indigo","Indigo"],["ocean","Ocean"]].map(([v,n])=>'<button class="theme-choice" data-theme="'+v+'">'+n+'</button>').join("")+'</div><p class="muted" style="margin:18px 0 8px">Signed in as</p><p>'+escapeHTML(currentUser?.email||"")+'</p><p class="muted" style="margin:18px 0 8px">Spreadsheet</p><p>My Routine Tracker</p><button class="text-button" id="sign-out-button" type="button">Sign out</button></div>'; document.querySelectorAll("[data-theme]").forEach(b=>b.addEventListener("click",()=>{document.documentElement.dataset.theme=b.dataset.theme==="black"?"":b.dataset.theme;localStorage.setItem("routine-tracker-theme",b.dataset.theme);toast("Theme updated");})); $("sign-out-button").addEventListener("click",signOut); }
+}
+function signOut() {
+  if(accessToken && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(accessToken,()=>{});
+  accessToken=null;currentUser=null;spreadsheetId=null;
+  $("tracker-screen").hidden=true;$("bottom-nav").hidden=true;$("welcome-screen").hidden=false;$("account-button").hidden=true;
+  $("sign-in-button").disabled=false;$("sign-in-button").innerHTML='<span class="google-g" aria-hidden="true">G</span> Continue with Google';
+  toast("Signed out. Your spreadsheet remains in Google Drive.");
+}
+function init() {
+  const theme=localStorage.getItem("routine-tracker-theme");
+  if(theme && theme!=="black") document.documentElement.dataset.theme=theme;
+  $("sign-in-button").addEventListener("click",signIn);
+  $("routine-form").addEventListener("submit",addRoutine);
+  $("add-routine-shortcut").addEventListener("click",()=>$("routine-name").focus());
+  document.querySelectorAll(".nav-item").forEach(b=>b.addEventListener("click",()=>switchTab(b.dataset.tab)));
+  $("account-button").addEventListener("click",()=>switchTab("settings"));
+}
+document.addEventListener("DOMContentLoaded",init);
