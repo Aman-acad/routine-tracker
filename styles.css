@@ -15,3 +15,13 @@
 
 /* Destructive reset controls */
 .danger-zone{border-color:#8b3434;margin-top:16px}.danger-zone h2{margin:0 0 10px;font-size:19px}.danger-copy{line-height:1.6;margin:10px 0 16px}.danger-button{border:1px solid #b94a4a;border-radius:12px;background:#5a2020;color:#fff;padding:12px 15px;font-size:12px;font-weight:800}.danger-button:disabled{opacity:.6;cursor:wait}.reset-confirm{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}.confirm-actions{display:flex;align-items:center;justify-content:flex-end;gap:16px}.confirm-actions .danger-button{background:#9b2525}
+
+
+/* Recurrence controls: hide inactive fields and keep weekday checkboxes compact. */
+#selected-days-field[hidden],#interval-field[hidden]{display:none!important}
+.weekday-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px 8px;margin-top:9px}
+.add-panel .weekday-options label{display:flex;align-items:center;justify-content:flex-start;gap:6px;margin:0;min-width:0;color:var(--text);font-size:12px;white-space:nowrap}
+.add-panel .weekday-options input[type="checkbox"]{appearance:auto;-webkit-appearance:checkbox;width:16px!important;height:16px;min-height:16px;flex:0 0 16px;margin:0;padding:0;border:initial;border-radius:3px;accent-color:var(--accent)}
+#selected-days-field .field-label{display:block;font-size:11px;color:#bbb;margin:12px 0 0}
+#selected-days-field{margin-top:12px}
+@media(max-width:360px){.weekday-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px}}
