@@ -25,3 +25,7 @@
 #selected-days-field .field-label{display:block;font-size:11px;color:#bbb;margin:12px 0 0}
 #selected-days-field{margin-top:12px}
 @media(max-width:360px){.weekday-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px}}
+
+
+/* One-time task and reminder cards */
+.task-section{margin-top:26px}.task-section .section-heading{margin-top:0}.task-list{display:grid;gap:9px}.task-card{display:flex;align-items:flex-start;gap:12px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px}.task-info{min-width:0;flex:1}.task-name{font-size:13px;font-weight:750;overflow-wrap:anywhere}.task-description{font-size:11px;color:var(--muted);line-height:1.5;margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}.task-meta{font-size:10px;color:var(--muted);margin-top:6px}.task-panel textarea{width:100%;resize:vertical;background:#080808;color:var(--text);border:1px solid #393939;border-radius:12px;padding:12px;outline:none;font:inherit;font-size:13px;min-height:76px}.task-panel textarea:focus{border-color:var(--accent)}:root[data-theme="light"] .task-panel textarea{background:#fff}.task-panel .form-row{margin:14px 0}.task-panel input[type="date"],.task-panel input[type="time"]{min-width:0}
