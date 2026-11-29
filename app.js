@@ -12,7 +12,7 @@ let routines = [];
 let logs = [];
 let tokenClient = null;
 let activeTab = "today";
-let selectedDateISO = todayISO();
+let selectedDateISO = null;
 
 const $ = (id) => document.getElementById(id);
 const todayISO = () => {
@@ -308,6 +308,7 @@ function signOut() {
   toast("Signed out. Your spreadsheet remains in Google Drive.");
 }
 function init() {
+  selectedDateISO = todayISO();
   const theme=localStorage.getItem("routine-tracker-theme");
   if(theme && theme!=="black") document.documentElement.dataset.theme=theme;
   $("sign-in-button").addEventListener("click",signIn);
