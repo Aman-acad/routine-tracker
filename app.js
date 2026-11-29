@@ -150,11 +150,12 @@ async function initializeUser() {
   localStorage.setItem(STORAGE_KEY, spreadsheetId);
   await ensureTasksSheet();
   await loadData();
+  const overdueTasksSynced = await markOverdueTasksMissed();
   $("welcome-screen").hidden = true;
   $("tracker-screen").hidden = false;
   $("bottom-nav").hidden = false;
   renderToday();
-  setSync("Synced with your Google Sheet");
+  setSync(overdueTasksSynced ? "Synced with your Google Sheet" : "Connected — overdue tasks need sync", !overdueTasksSynced);
 }
 async function findOrCreateSpreadsheet() {
   setSync("Looking for your tracker spreadsheet…");
@@ -219,6 +220,34 @@ async function loadData() {
     id:r[0],name:r[1]||"",description:r[2]||"",date:r[3]||"",time:r[4]||"",
     category:r[5]||"",status:r[6]||"Pending",createdAt:r[7]||""
   }));
+}
+async function markOverdueTasksMissed() {
+  const today = todayISO();
+  const overdue = tasks.filter(task => task.id && task.status==="Pending" && /^\\d{4}-\\d{2}-\\d{2}$/.test(task.date) && task.date<today);
+  if (!overdue.length) return true;
+  try {
+    const sheet = await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/Tasks!A2:H");
+    const rows = sheet.values || [];
+    const updates = [];
+    rows.forEach((row,index) => {
+      if (row[0] && overdue.some(task=>task.id===row[0]) && row[6]==="Pending") {
+        updates.push({range:"Tasks!G"+(index+2),values:[["Missed"]]});
+      }
+    });
+    if (updates.length) {
+      await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values:batchUpdate",{
+        method:"POST",body:JSON.stringify({valueInputOption:"RAW",data:updates})
+      });
+      const ids = new Set(overdue.map(task=>task.id));
+      tasks.forEach(task=>{if(ids.has(task.id)) task.status="Missed";});
+      toast(updates.length+" overdue task"+(updates.length===1?"":"s")+" marked Missed");
+    }
+    return true;
+  } catch(err) {
+    console.warn("Could not mark overdue tasks as missed:",err);
+    toast("Could not update overdue tasks. Please refresh to retry.");
+    return false;
+  }
 }
 function logFor(id, date=selectedDateISO) { return logs.find(l=>l.activityId===id && l.date===date); }
 function renderToday() {
