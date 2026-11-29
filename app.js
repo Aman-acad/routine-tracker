@@ -151,11 +151,13 @@ async function initializeUser() {
   await ensureTasksSheet();
   await loadData();
   const overdueTasksSynced = await markOverdueTasksMissed();
+  const overdueRoutinesSynced = await markOverdueRoutineLogsMissed();
   $("welcome-screen").hidden = true;
   $("tracker-screen").hidden = false;
   $("bottom-nav").hidden = false;
   renderToday();
-  setSync(overdueTasksSynced ? "Synced with your Google Sheet" : "Connected — overdue tasks need sync", !overdueTasksSynced);
+  const allOverdueSynced = overdueTasksSynced && overdueRoutinesSynced;
+  setSync(allOverdueSynced ? "Synced with your Google Sheet" : "Connected — some overdue items need sync", !allOverdueSynced);
 }
 async function findOrCreateSpreadsheet() {
   setSync("Looking for your tracker spreadsheet…");
@@ -271,6 +273,70 @@ async function markOverdueTasksMissed() {
     return false;
   }
 }
+async function markOverdueRoutineLogsMissed() {
+  const today = todayISO();
+  const sheet = await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/Daily Logs!A:F");
+  const rows = sheet.values || [];
+  const rowByKey = new Map();
+  rows.forEach((row,index) => {
+    if (index===0) return;
+    const key = String(row[1]||"")+"|"+normalizeTaskDate(row[2]);
+    if (row[1] && normalizeTaskDate(row[2])) rowByKey.set(key,{row,index});
+  });
+  const existingByKey = new Map(logs.map(log=>[log.activityId+"|"+normalizeTaskDate(log.date),log]));
+  const updates = [];
+  const newRecords = [];
+  const changedLogs = [];
+  routines.forEach(routine => {
+    const start = normalizeTaskDate(routine.startDate) || today;
+    if (start >= today) return;
+    const cursor = new Date(start+"T00:00:00");
+    const end = new Date(today+"T00:00:00");
+    while (cursor < end) {
+      const date = dateISO(cursor);
+      if (isScheduled(routine,cursor)) {
+        const key = routine.id+"|"+date;
+        const existing = existingByKey.get(key);
+        if (existing) {
+          if (String(existing.status||"").toLowerCase()==="pending") {
+            const sheetRow = rowByKey.get(key);
+            if (sheetRow) updates.push({range:"Daily Logs!D"+(sheetRow.index+1),values:[["Missed"]]});
+            changedLogs.push(existing);
+          }
+        } else {
+          const record = ["log_"+crypto.randomUUID(),routine.id,date,"Missed","",""];
+          newRecords.push(record);
+          const newLog = {id:record[0],activityId:routine.id,date,status:"Missed",completedAt:""};
+          logs.push(newLog);
+          existingByKey.set(key,newLog);
+        }
+      }
+      cursor.setDate(cursor.getDate()+1);
+    }
+  });
+  try {
+    if (updates.length) {
+      await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values:batchUpdate",{
+        method:"POST",body:JSON.stringify({valueInputOption:"RAW",data:updates})
+      });
+      changedLogs.forEach(log=>{log.status="Missed";log.completedAt="";});
+    }
+    if (newRecords.length) {
+      await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/"+encodeURIComponent("Daily Logs!A:F")+":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",{
+        method:"POST",body:JSON.stringify({values:newRecords})
+      });
+    }
+    const count = updates.length+newRecords.length;
+    if (count) toast(count+" overdue routine"+(count===1?"":"s")+" marked Missed");
+    return true;
+  } catch(err) {
+    // Reload logs on the next app initialization if a write failed.
+    newRecords.forEach(record=>{const index=logs.findIndex(log=>log.id===record[0]);if(index>=0)logs.splice(index,1);});
+    console.error("Could not mark overdue routines as missed:",err);
+    toast("Could not update overdue routines: "+(err.message||"please check your connection"));
+    return false;
+  }
+}
 function logFor(id, date=selectedDateISO) { return logs.find(l=>l.activityId===id && l.date===date); }
 function renderToday() {
   const date = new Date(selectedDateISO + "T00:00:00");
@@ -288,11 +354,14 @@ function renderToday() {
   $("progress-ring").setAttribute("aria-label",percent+" percent completed");
   $("progress-caption").textContent = today.length ? (percent===100 ? "You showed up for yourself today." : completed ? "Keep your momentum going." : "One small step is enough to begin.") : "A fresh start. Add your first routine.";
   $("routine-list").innerHTML = today.length ? today.map(r=>{
-    const done = logFor(r.id,selectedDateISO)?.status==="Completed";
+    const status = logFor(r.id,selectedDateISO)?.status || "Pending";
     const previewOnly = selectedDateISO!==todayISO();
-    return '<article class="routine-card"><button class="routine-toggle '+(done?"done":"")+'" data-complete="'+escapeHTML(r.id)+'" aria-label="'+(done?"Mark pending":"Mark completed")+'" type="button" '+(previewOnly?'disabled title="Completion can only be changed for today"':'')+'>'+(done?"✓":"")+'</button><div class="routine-info"><div class="routine-name">'+escapeHTML(r.name)+'</div><div class="routine-meta">'+escapeHTML([r.category,r.time].filter(Boolean).join(" · ") || "Daily routine")+'</div></div><span class="status-pill '+(done?"done":"")+'">'+(done?"Done":"Pending")+'</span></article>';
+    const actions = status==="Pending"
+      ? '<div class="task-actions"><button type="button" class="task-action complete" data-routine-status="Completed" data-routine-id="'+escapeHTML(r.id)+'" '+(previewOnly?'disabled title="Historical dates cannot be changed"':'')+'>Complete</button><button type="button" class="task-action skip" data-routine-status="Skipped" data-routine-id="'+escapeHTML(r.id)+'" '+(previewOnly?'disabled title="Historical dates cannot be changed"':'')+'>Skip</button></div>'
+      : '<div class="task-actions"><button type="button" class="task-action pending" data-routine-status="Pending" data-routine-id="'+escapeHTML(r.id)+'" '+(previewOnly?'disabled title="Historical dates cannot be changed"':'')+'>Mark pending</button></div>';
+    return '<article class="routine-card"><div class="routine-info"><div class="routine-name">'+escapeHTML(r.name)+'</div><div class="routine-meta">'+escapeHTML([r.category,r.time].filter(Boolean).join(" · ") || "Daily routine")+'</div>'+actions+'</div><span class="status-pill task-status '+status.toLowerCase()+'">'+escapeHTML(status)+'</span></article>';
   }).join("") : '<div class="empty-state"><span class="empty-icon">✦</span><h3>Start with one small promise</h3><p>Add a routine and make today count.</p></div>';
-  $("routine-list").querySelectorAll("[data-complete]").forEach(btn=>btn.addEventListener("click",()=>toggleRoutine(btn.dataset.complete)));
+  $("routine-list").querySelectorAll("[data-routine-status]").forEach(btn=>btn.addEventListener("click",()=>updateRoutineStatus(btn.dataset.routineId,btn.dataset.routineStatus)));
   renderTasks("today");
 }
 function renderTasks(mode="today") {
@@ -358,32 +427,35 @@ function isScheduled(r,date) {
   }
   return true;
 }
-async function toggleRoutine(id) {
-  const existing = logFor(id);
-  if (selectedDateISO!==todayISO()) return;
-  const next = existing?.status==="Completed" ? "Pending" : "Completed";
+async function updateRoutineStatus(id,nextStatus) {
+  const routine = routines.find(item=>item.id===id);
+  if (!routine || !["Pending","Completed","Skipped"].includes(nextStatus) || selectedDateISO!==todayISO()) return;
+  const existing = logFor(id,selectedDateISO);
   const stamp = new Date().toISOString();
-  setSync("Saving your progress…");
+  setSync("Saving your routine status…");
   try {
-    if (existing) {
-      const all = await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/Daily Logs!A:F");
-      const rows = all.values || [];
-      const rowIndex = rows.findIndex((r,i)=>i>0 && r[0]===existing.id);
-      if (rowIndex>=0) {
-        await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/"+encodeURIComponent("Daily Logs!D"+(rowIndex+1)+":E"+(rowIndex+1))+"?valueInputOption=USER_ENTERED",{
-          method:"PUT",body:JSON.stringify({values:[[next,next==="Completed"?stamp:""]]})
-        });
-      }
-      existing.status=next; existing.completedAt=next==="Completed"?stamp:"";
+    const all = await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/Daily Logs!A:F");
+    const rows = all.values || [];
+    let rowIndex = existing ? rows.findIndex((row,index)=>index>0 && row[0]===existing.id) : -1;
+    if (rowIndex>=1) {
+      await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/"+encodeURIComponent("Daily Logs!D"+(rowIndex+1)+":E"+(rowIndex+1))+"?valueInputOption=RAW",{
+        method:"PUT",body:JSON.stringify({values:[[nextStatus,nextStatus==="Completed"?stamp:""]]})
+      });
+      existing.status=nextStatus;existing.completedAt=nextStatus==="Completed"?stamp:"";
     } else {
-      const record = ["log_"+crypto.randomUUID(),id,selectedDateISO,next,next==="Completed"?stamp:"",""];
+      const record=["log_"+crypto.randomUUID(),id,selectedDateISO,nextStatus,nextStatus==="Completed"?stamp:"",""];
       await api("https://sheets.googleapis.com/v4/spreadsheets/"+spreadsheetId+"/values/"+encodeURIComponent("Daily Logs!A:F")+":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS",{
         method:"POST",body:JSON.stringify({values:[record]})
       });
-      logs.push({id:record[0],activityId:id,date:record[2],status:next,completedAt:record[4]});
+      logs.push({id:record[0],activityId:id,date:selectedDateISO,status:nextStatus,completedAt:record[4]});
     }
-    renderToday(); setSync("Synced with your Google Sheet");
-  } catch(err) { setSync("Could not save — try again",true); toast(friendlyError(err)); }
+    renderToday();
+    toast("Routine marked "+nextStatus.toLowerCase());
+    setSync("Synced with your Google Sheet");
+  } catch(err) {
+    setSync("Could not save — try again",true);
+    toast(friendlyError(err));
+  }
 }
 function updateFrequencyFields() {
   const frequency = $("routine-frequency").value;
